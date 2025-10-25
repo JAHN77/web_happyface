@@ -1,0 +1,173 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // provedor de base de datos
+  provider = "postgresql" 
+  // La URL real se lee desde el archivo .env
+  url      = env("DATABASE_URL")
+}
+
+// ====================================
+// 1. ROLES Y MODELOS CORE (USUARIOS)
+// ====================================
+
+// Definición de los roles de usuario
+enum Role {
+  DIRECTOR // Administrador
+  TEACHER  // Profesor
+  PARENT   // Padre de Familia
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique // <-- Esto es el USUARIO (Debe ser único)
+  password  String   // <-- Esto es la CONTRASEÑA (Almacenada con hash)
+  name      String
+  role      Role     @default(PARENT) // <-- Esto es el ROL
+  
+  // Relaciones
+  courses           Course[]          @relation("TeacherCourses") // Cursos que enseña (si es TEACHER)
+  children          Student[]         // Hijos asociados (si es PARENT)
+  
+  messagesSent      Message[]         @relation("SenderMessages")
+  messagesReceived  Message[]         @relation("RecipientMessages")
+  payments          Payment[]
+}
+
+// ====================================
+// 2. MÓDULO ACADÉMICO
+// ====================================
+
+model Subject {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique // Ejemplo: "Matemáticas", "Lenguaje"
+  
+  courses   CourseSubject[] // Relación M:M con Course
+  grades    Grade[]         
+}
+
+model Course {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  
+  // Relación 1:M con el profesor
+  teacher     User     @relation("TeacherCourses", fields: [teacherId], references: [id])
+  teacherId   Int
+  
+  students    Student[]
+  subjects    CourseSubject[]
+}
+
+// Tabla Pivote (M:M) entre Curso y Asignatura
+model CourseSubject {
+  courseId    Int
+  subjectId   Int
+  
+  course      Course  @relation(fields: [courseId], references: [id])
+  subject     Subject @relation(fields: [subjectId], references: [id])
+  
+  @@id([courseId, subjectId])
+}
+
+model Student {
+  id        Int      @id @default(autoincrement())
+  name      String
+  
+  // Relación 1:M con el padre de familia
+  parent    User     @relation(fields: [parentId], references: [id])
+  parentId  Int 
+
+  // Relación 1:M con el curso
+  course    Course   @relation(fields: [courseId], references: [id])
+  courseId  Int
+  
+  grades      Grade[]
+  assignments Assignment[]
+}
+
+model Grade {
+  id        Int      @id @default(autoincrement())
+  score     Float
+  date      DateTime @default(now())
+  
+  // Relación con Estudiante
+  student   Student  @relation(fields: [studentId], references: [id])
+  studentId Int
+  
+  // Relación con Asignatura
+  subject   Subject  @relation(fields: [subjectId], references: [id])
+  subjectId Int
+}
+
+model Assignment {
+  id        Int      @id @default(autoincrement())
+  title     String
+  due_date  DateTime
+  submitted Boolean @default(false)
+  
+  student   Student  @relation(fields: [studentId], references: [id])
+  studentId Int
+}
+
+
+// ====================================
+// 3. CONTENIDO Y COMUNICACIÓN
+// ====================================
+
+model News {
+  id        Int      @id @default(autoincrement())
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+  published Boolean  @default(false)
+}
+
+model Photo {
+  id        Int      @id @default(autoincrement())
+  url       String
+  caption   String?
+  createdAt DateTime @default(now())
+}
+
+model Message {
+  id        Int      @id @default(autoincrement())
+  content   String
+  createdAt DateTime @default(now())
+  
+  // Remitente
+  sender    User     @relation("SenderMessages", fields: [senderId], references: [id])
+  senderId  Int
+  
+  // Destinatario
+  recipient User     @relation("RecipientMessages", fields: [recipientId], references: [id])
+  recipientId Int
+}
+
+// ====================================
+// 4. MÓDULO DE PAGOS
+// ====================================
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model Payment {
+  id        Int      @id @default(autoincrement())
+  amount    Float
+  date      DateTime @default(now())
+  status    PaymentStatus @default(PENDING)
+  concept   String // Matrícula, Mensualidad, etc.
+  
+  // Padre que realiza el pago
+  parent    User     @relation(fields: [parentId], references: [id])
+  parentId  Int 
+  
+  transaction_ref String? // ID de referencia de PayU/Stripe
+}
